@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Afinador Folk</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #0f0f0f;
+    color: #e8e8e8;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    user-select: none;
+  }
+  h1 { font-size: 1.2rem; font-weight: 300; letter-spacing: 2px; margin-bottom: 20px; opacity: 0.7; }
+  .tuner {
+    width: 100%;
+    max-width: 400px;
+    aspect-ratio: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gauge {
+    width: 90%;
+    height: 90%;
+    border-radius: 50%;
+    background: radial-gradient(circle, #1a1a1a 0%, #0a0a0a 100%);
+    border: 2px solid #2a2a2a;
+    position: relative;
+  }
+  .needle {
+    position: absolute;
+    bottom: 50%;
+    left: 50%;
+    width: 3px;
+    height: 45%;
+    background: linear-gradient(to top, #ff3b3b, #ff8c3b);
+    transform-origin: bottom center;
+    transform: translateX(-50%) rotate(0deg);
+    transition: transform 0.08s ease-out;
+    border-radius: 2px;
+    box-shadow: 0 0 10px rgba(255, 59, 59, 0.5);
+  }
+  .center-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 12px;
+    height: 12px;
+    background: #444;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .mark {
+    position: absolute;
+    top: 8%;
+    left: 50%;
+    width: 2px;
+    height: 10px;
+    background: #4a4;
+    transform: translateX(-50%);
+    box-shadow: 0 0 8px rgba(74, 170, 74, 0.6);
+  }
+  .note-display {
+    margin-top: 30px;
+    text-align: center;
+  }
+  .note {
+    font-size: 5rem;
+    font-weight: 200;
+    letter-spacing: 4px;
+    line-height: 1;
+    color: #fff;
+    transition: color 0.2s;
+  }
+  .note.in-tune { color: #4a4; text-shadow: 0 0 20px rgba(74, 170, 74, 0.6); }
+  .cents {
+    font-size: 1.2rem;
+    opacity: 0.6;
+    margin-top: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .strings {
+    display: flex;
+    gap: 8px;
+    margin-top: 30px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .string-btn {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    background: #1a1a1a;
+    border: 1px solid #333;
+    color: #aaa;
+    font-size: 1.1rem;
+    font-weight: 300;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .string-btn.active {
+    background: #2a2a2a;
+    border-color: #4a4;
+    color: #4a4;
+    box-shadow: 0 0 12px rgba(74, 170, 74, 0.3);
+  }
+  .status {
+    margin-top: 20px;
+    font-size: 0.85rem;
+    opacity: 0.5;
+    text-align: center;
+    min-height: 20px;
+  }
+  button.start {
+    margin-top: 20px;
+    padding: 12px 30px;
+    background: #1a1a1a;
+    border: 1px solid #4a4;
+    color: #4a4;
+    border-radius: 4px;
+    font-size: 0.9rem;
+    letter-spacing: 2px;
+    cursor: pointer;
+  }
+  button.start:hover { background: #4a4; color: #000; }
+</style>
+</head>
+<body>
+  <h1>AFINADOR FOLK</h1>
+  
+  <div class="tuner">
+    <div class="gauge">
+      <div class="mark"></div>
+      <div class="needle" id="needle"></div>
+      <div class="center-dot"></div>
+    </div>
+  </div>
+  
+  <div class="note-display">
+    <div class="note" id="note">—</div>
+    <div class="cents" id="cents">aguarde o sinal</div>
+  </div>
+  
+  <div class="strings" id="strings"></div>
+  
+  <button class="start" id="startBtn">INICIAR MICROFONE</button>
+  <div class="status" id="status"></div>
+
+<script>
+// Afinação padrão do violão (frequências em Hz)
+const STRINGS = [
+  { note: 'E', freq: 82.41,  label: '6ª' },  // Mi grave
+  { note: 'A', freq: 110.00, label: '5ª' },  // Lá
+  { note: 'D', freq: 146.83, label: '4ª' },  // Ré
+  { note: 'G', freq: 196.00, label: '3ª' },  // Sol
+  { note: 'B', freq: 246.94, label: '2ª' },  // Si
+  { note: 'E', freq: 329.63, label: '1ª' }   // Mi aguda
+];
+
+const noteEl = document.getElementById('note');
+const centsEl = document.getElementById('cents');
+const needleEl = document.getElementById('needle');
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const stringsEl = document.getElementById('strings');
+
+// Renderiza botões das cordas
+STRINGS.forEach((s, i) => {
+  const btn = document.createElement('button');
+  btn.className = 'string-btn';
+  btn.textContent = s.note;
+  btn.title = `${s.label} corda - ${s.freq.toFixed(2)} Hz`;
+  btn.onclick = () => {
+    document.querySelectorAll('.string-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  };
+  stringsEl.appendChild(btn);
+});
+
+let audioCtx, analyser, dataArray, running = false;
+
+// Algoritmo de autocorrelação para detecção de pitch
+function autoCorrelate(buf, sampleRate) {
+  let size = buf.length;
+  let rms = 0;
+  for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / size);
+  if (rms < 0.01) return -1; // sinal muito fraco
+  
+  // Autocorrelação normalizada
+  let r1 = 0, r2 = size - 1, thres = 0.2;
+  for (let i = 0; i < size / 2; i++) {
+    if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+  }
+  for (let i = 1; i < size / 2; i++) {
+    if (Math.abs(buf[size - i]) < thres) { r2 = size - i; break; }
+  }
+  buf = buf.slice(r1, r2);
+  size = buf.length;
+  
+  const c = new Array(size).fill(0);
+  for (let i = 0; i < size; i++) {
+    for (let j = 0; j < size - i; j++) {
+      c[i] += buf[j] * buf[j + i];
+    }
+  }
+  
+  let d = 0;
+  while (c[d] > c[d + 1]) d++;
+  
+  let maxval = -1, maxpos = -1;
+  for (let i = d; i < size; i++) {
+    if (c[i] > maxval) { maxval = c[i]; maxpos = i; }
+  }
+  
+  let T0 = maxpos;
+  // Interpolação parabólica para maior precisão
+  if (T0 > 0 && T0 < size - 1) {
+    const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
+    const a = (x1 + x3 - 2 * x2) / 2;
+    const b = (x3 - x1) / 2;
+    if (a) T0 = T0 - b / (2 * a);
+  }
+  
+  return sampleRate / T0;
+}
+
+// Converte frequência em nota + cents de desvio
+function freqToNote(freq) {
+  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const noteNum = 12 * (Math.log2(freq / 440)) + 69;
+  const note = Math.round(noteNum);
+  const cents = Math.round((noteNum - note) * 100);
+  return {
+    name: noteNames[note % 12],
+    octave: Math.floor(note / 12) - 1,
+    cents: cents
+  };
+}
+
+function update() {
+  if (!running) return;
+  analyser.getFloatTimeDomainData(dataArray);
+  const freq = autoCorrelate(dataArray, audioCtx.sampleRate);
+  
+  if (freq > 60 && freq < 1200) {
+    const { name, octave, cents } = freqToNote(freq);
+    noteEl.textContent = name + octave;
+    centsEl.textContent = (cents >= 0 ? '+' : '') + cents + ' cents';
+    
+    // Desvio visual: -50 a +50 cents mapeado para -45° a +45°
+    const angle = Math.max(-45, Math.min(45, cents * 0.9));
+    needleEl.style.transform = `translateX(-50%) rotate(${angle}deg)`;
+    
+    // Destaca a corda mais próxima
+    let closest = 0, minDiff = Infinity;
+    STRINGS.forEach((s, i) => {
+      const diff = Math.abs(Math.log2(freq / s.freq));
+      if (diff < minDiff) { minDiff = diff; closest = i; }
+    });
+    const btns = document.querySelectorAll('.string-btn');
+    btns.forEach(b => b.classList.remove('active'));
+    btns[closest].classList.add('active');
+    
+    // Indica quando está afinado (±5 cents)
+    if (Math.abs(cents) <= 5) {
+      noteEl.classList.add('in-tune');
+    } else {
+      noteEl.classList.remove('in-tune');
+    }
+  } else {
+    noteEl.textContent = '—';
+    centsEl.textContent = 'toque uma corda';
+    needleEl.style.transform = 'translateX(-50%) rotate(0deg)';
+  }
+  
+  requestAnimationFrame(update);
+}
+
+async function start() {
+  try {
+    statusEl.textContent = 'solicitando acesso ao microfone...';
+    const stream = await navigator.mediaDevices.getUserMedia({ 
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } 
+    });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    dataArray = new Float32Array(analyser.fftSize);
+    source.connect(analyser);
+    running = true;
+    statusEl.textContent = '● ouvindo';
+    statusEl.style.color = '#4a4';
+    startBtn.textContent = 'PARAR';
+    update();
+  } catch (e) {
+    statusEl.textContent = 'erro: ' + e.message;
+    statusEl.style.color = '#f55';
+  }
+}
+
+function stop() {
+  running = false;
+  if (audioCtx) audioCtx.close();
+  statusEl.textContent = '';
+  startBtn.textContent = 'INICIAR MICROFONE';
+  noteEl.textContent = '—';
+  centsEl.textContent = 'aguarde o sinal';
+}
+
+startBtn.onclick = () => running ? stop() : start();
+</script>
+</body>
+</html>
